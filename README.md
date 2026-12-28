@@ -2,6 +2,14 @@
 
 Firmware for the **Waveshare ESP32-S3-LCD-0.85** (ESP32-S3-PICO-1-N8R8, 8 MB flash + 8 MB PSRAM) that injects RCM payloads into a Nintendo Switch over USB Host and exposes a USB Mass Storage (`USB MSC`) drive so you can copy or update `PAYLOAD.BIN` directly from your computer.
 
+## Firmware variants
+
+The default PlatformIO environment uses the original firmware in `src/main.cpp`. The [modular firmware guide (Spanish)](MODULAR.md) covers the separate menu, application layout and controls.
+
+In the modular menu, use **+** and **−** to select an item, tap **PWR** to open it and hold **PWR** for 1.5 seconds to power off on battery. **−** returns to the menu when the application allows it. The header shows estimated battery charge. In **Sistema**, press **+** to cycle through board information, microSD usage and battery voltage.
+
+The sections below describe the original firmware. Some historical instructions refer to MINUS as a disk selector. Those references are obsolete. MINUS is the GPIO0 boot strap and holding it during reset can start the hardware bootloader.
+
 ## Based on
 
 This project is an adaptation of [toxxic407/ESP32-RCM-Loader](https://github.com/toxxic407/ESP32-RCM-Loader), originally written for the ESP32-S3-DevKitC-1 (N16R8V). All the heavy lifting of the Fusee Gelee RCM protocol lives in that project and is preserved here under the same **GPL-2.0** license.
@@ -39,7 +47,7 @@ This project is an adaptation of [toxxic407/ESP32-RCM-Loader](https://github.com
 | Function             | GPIO  | Waveshare label         |
 |----------------------|-------|-------------------------|
 | Status LED (WS2812)  | 48    | `WS2812_DI`             |
-| **MINUS / BOOT** button (enter USB MSC) | 0  | `KEY_MINUS` (−) |
+| **MINUS / BOOT** button (hardware boot) | 0  | `KEY_MINUS` (−) |
 | **PWR** button (power off)              | 5  | `KEY_PWR`       |
 | Battery-latch enable | 2     | `BAT_EN` (driven HIGH)  |
 | USB D− / D+          | 19/20 | `USB_N` / `USB_P`       |
@@ -51,9 +59,9 @@ The board has a **single USB-C port** (unlike the DevKitC's dual-USB layout), so
 
 | Button                 | What it does                                                                      |
 |------------------------|-----------------------------------------------------------------------------------|
-| **PWR** (long press)   | **Priority:** power off, at any time, from any state (≥ 1.5 s).                   |
-| **PWR** (short press)  | Power the board on (hardware latch).                                              |
-| **MINUS (−) at boot**  | Enter **USB Mass Storage mode** to transfer the payload.                          |
+| **PWR** (while running) | A short press switches off battery power after the initial two-second startup delay. |
+| **PWR** (while off)  | Power the board on (hardware latch).                                              |
+| **MINUS (−) at boot** | GPIO0 selects the hardware bootloader when held low at reset. |
 | **MINUS (−) at runtime** | No effect (reserved).                                                           |
 | **PLUS (+) at runtime** | Reboot **into USB MSC mode** on the next boot, without having to hold MINUS.     |
 | **PLUS (+) at boot**   | Ignored during the first ~4 s (debounce), no effect afterwards.                   |
@@ -62,7 +70,7 @@ The board has a **single USB-C port** (unlike the DevKitC's dual-USB layout), so
 
 PWR and PLUS are handled by an **independent FreeRTOS task** (`buttonTask`) running in parallel with the rest of the firmware. Thanks to that:
 
-- A long PWR press turns the board off **even while the USB Host stack is blocked waiting for a Switch** (that is, during `RCM.detect_device()` or in the middle of the exploit) — the main thread doesn't need to be responsive.
+- A short PWR press turns the board off **even while the USB Host stack is blocked waiting for a Switch** (that is, during `RCM.detect_device()` or in the middle of the exploit) — the main thread doesn't need to be responsive.
 - A PLUS press stores a token in **`RTC_NOINIT_ATTR` RAM** (`next_mode = NEXT_MODE_DISK`) and triggers `esp_restart()`. The token survives the soft reset, so the next boot skips the "wait 3 s for MINUS" window and jumps straight to USB MSC. This is handy for iterating payloads without having to time the MINUS press at power-up.
 - The RTC token is **only trusted after a software reset** (`esp_reset_reason() == ESP_RST_SW`); after a cold power-on the RAM contents are undefined, so an unplug/replug cycle starts normally.
 
@@ -120,7 +128,7 @@ pio run -t upload                  # auto-detects the port
 pio run -t upload --upload-port COM5   # or specify it
 ```
 
-When flashing finishes, `esptool` tries to reset via RTS/DTR but on this board that line is not wired, so **cycle power manually**: unplug + replug the USB cable (or on battery, PWR-long → PWR-short).
+When flashing finishes, `esptool` tries to reset via RTS/DTR but on this board that line is not wired, so **cycle power manually**: unplug + replug the USB cable (or on battery, PWR tap to turn off → PWR tap to turn on).
 
 ### Arduino IDE board settings
 
@@ -132,20 +140,12 @@ When flashing finishes, `esptool` tries to reset via RTS/DTR but on this board t
 - *Upload Mode:* `UART0 / Hardware CDC`
 - *Partition Scheme:* `Custom` (point it at `partitions.csv`)
 
-### Which "hold MINUS" does what?
-
-| Goal                               | How long you hold MINUS                                    |
-|------------------------------------|------------------------------------------------------------|
-| Enter USB **disk** mode (LED blue) | ~0.1 – 0.5 s during the first 3 s of boot                  |
-| Enter USB **flash** mode (LED off) | Keep MINUS held during the whole boot, ~1 s after power-up |
-
-If you accidentally enter flash mode when you wanted disk mode (no LED, Windows says "USB JTAG/serial debug unit"), just power-cycle without touching MINUS.
 
 ## Powering off
 
-- **With a battery connected:** long-press **PWR** for ≥ 1.5 s. The firmware drops `BAT_EN` and the board powers off. The LED blinks off briefly before the latch opens.
+- **With a battery connected:** tap **PWR** after the first two seconds. The firmware drops `BAT_EN` and the board powers off. The LED blinks off briefly before the latch opens.
 - **With only USB connected:** holding PWR still drops `BAT_EN`, but USB keeps the ESP alive. To fully power off, unplug the USB-C cable.
-- **If the firmware hangs** (e.g. mid-injection while waiting for a Switch that never arrives): PWR long-press still works, because the button task runs in its own FreeRTOS thread independent of the USB Host blocking call. If that ever stops responding too, unplug USB (and the battery if attached). The next boot is clean.
+- **If the firmware hangs** (e.g. mid-injection while waiting for a Switch that never arrives): PWR button still works, because the button task runs in its own FreeRTOS thread independent of the USB Host blocking call. If that ever stops responding too, unplug USB (and the battery if attached). The next boot is clean.
 
 ## Build notes
 

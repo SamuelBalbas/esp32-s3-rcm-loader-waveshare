@@ -21,3 +21,5 @@ struct StatusPanel {
 
 bool lcdInit();
 void drawPanel(const StatusPanel &p);
+void drawPage(const char *title, const char *top, const char *middle,
+              const char *bottom, const char *hint, int selected = -1);

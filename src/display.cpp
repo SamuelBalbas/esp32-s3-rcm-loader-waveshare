@@ -220,11 +220,17 @@ static uint16_t glyphOf(char c) {
         case 'Y': return 055222;
         case 'Z': return 071247;
         case '0': return 075557;
+        case '1': return 026227;
+        case '4': return 055711;
+        case '6': return 074757;
+        case '7': return 071222;
+        case '9': return 075717;
         case '8': return 075757;
         case '5': return 074617;
         case '3': return 071317;
         case '2': return 071747;
         case '+': return 002720;
+        case '%': return 051245;
         case '-': return 000700;
         case '.': return 000002;
         default:  return 0;
@@ -263,5 +269,23 @@ void drawPanel(const StatusPanel &p) {
     label(77, 2, p.ram_ok   ? 0xffff : 0xfaa8, p.ram_ok   ? "PSRAM  8 MB" : "PSRAM ERROR");
     label(106, 2, accent, p.rgb_ok ? p.hint : "ERROR LED");
 
+    lcdPresent(&screen[0][0]);
+}
+
+void drawPage(const char *title, const char *top, const char *middle,
+              const char *bottom, const char *hint, int selected) {
+    constexpr uint16_t accent = 0x47fb;
+    memset(screen, 0, sizeof screen);
+    label(7, 2, accent, title);
+    const char *rows[] = {top, middle, bottom};
+    for (int i = 0; i < 3; ++i) {
+        int y = 28 + i * 25;
+        if (i == selected) {
+            for (int r = y - 5; r < y + 15; ++r)
+                for (int x = 2; x < 126; ++x) screen[r][x] = accent;
+        }
+        label(y, 2, i == selected ? 0 : 0xffff, rows[i]);
+    }
+    label(107, 2, accent, hint);
     lcdPresent(&screen[0][0]);
 }
