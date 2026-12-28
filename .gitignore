@@ -1,0 +1,14 @@
+.pio/
+.vscode/
+ESP32-RCM-Loader-main/
+.ccls-cache/
+.cache/
+.DS_Store
+Thumbs.db
+*.o
+*.obj
+*.elf
+*.map
+*.swp
+*.bak
+*.orig
